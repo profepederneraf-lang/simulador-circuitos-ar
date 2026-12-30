@@ -20,6 +20,8 @@ const TARGETS = {
 let circuitoActual = null;
 let montajeActivo = null;
 let arrastreActivo = null;
+let interruptorActivo = null;
+let interruptorBasicoEncendido = true;
 
 const CONFIG_MONTAJE = {
 
@@ -66,6 +68,8 @@ function limpiarMesa() {
   circuitoActual = null;
   montajeActivo = null;
   arrastreActivo = null;
+  interruptorActivo = null;
+  interruptorBasicoEncendido = true;
 
   ocultarBandejaComponentes();
 
@@ -90,6 +94,8 @@ function crearLED(x, y, z, colorHex) {
 
   return `
 
+    <a-entity class="led-basico">
+
     <a-cylinder
       position="${x} ${y} ${z}"
       radius="0.055"
@@ -101,6 +107,7 @@ function crearLED(x, y, z, colorHex) {
 
 
     <a-cylinder
+      class="led-bombilla"
       position="${x} ${y + 0.05} ${z}"
       radius="0.048"
       height="0.07"
@@ -115,6 +122,7 @@ function crearLED(x, y, z, colorHex) {
 
 
     <a-sphere
+      class="led-bombilla"
       position="${x} ${y + 0.085} ${z}"
       radius="0.048"
       scale="1 0.7 1"
@@ -127,7 +135,331 @@ function crearLED(x, y, z, colorHex) {
         opacity: 0.95">
     </a-sphere>
 
+    </a-entity>
+
   `;
+
+}
+
+
+/* ============================================================
+   PULSADOR 3D
+   ============================================================ */
+
+function crearInterruptor3D(x, z, id) {
+
+  return `
+
+    <a-entity
+      class="interruptor-3d"
+      data-interruptor-id="${id}"
+      position="${x} 0.08 ${z}">
+
+      <a-cylinder
+        class="interruptor-base"
+        position="0 0 0"
+        radius="0.075"
+        height="0.018"
+        material="
+          color: #263238;
+          metalness: 0.5;
+          roughness: 0.25">
+      </a-cylinder>
+
+      <a-cylinder
+        class="interruptor-boton"
+        position="0 0.045 0"
+        radius="0.052"
+        height="0.06"
+        material="
+          color: #d32f2f;
+          emissive: #000000;
+          emissiveIntensity: 0;
+          roughness: 0.25">
+      </a-cylinder>
+
+      <a-ring
+        position="0 0.076 0"
+        rotation="-90 0 0"
+        radius-inner="0.055"
+        radius-outer="0.07"
+        material="color: #eeeeee; transparent: true; opacity: 0.75">
+      </a-ring>
+
+    </a-entity>
+
+  `;
+
+}
+
+
+/* ============================================================
+   CONTROL DEL PULSADOR
+   ============================================================ */
+
+function actualizarVisualInterruptor(encendido) {
+
+  if (!interruptorActivo || !interruptorActivo.entity) return;
+
+  const boton =
+    interruptorActivo.entity.querySelector(
+      ".interruptor-boton"
+    );
+
+  if (!boton) return;
+
+  boton.setAttribute(
+    "position",
+    encendido ? "0 0.032 0" : "0 0.045 0"
+  );
+
+  boton.setAttribute(
+    "material",
+    encendido
+      ? "color: #43a047; emissive: #1b5e20; emissiveIntensity: 0.35; roughness: 0.2"
+      : "color: #d32f2f; emissive: #000000; emissiveIntensity: 0; roughness: 0.25"
+  );
+
+}
+
+
+function actualizarEstadoInterruptor(encendido) {
+
+  if (!interruptorActivo) return;
+
+  interruptorActivo.encendido = encendido;
+
+  actualizarVisualInterruptor(encendido);
+
+  comprobarEstadoCircuito();
+
+}
+
+
+function alternarInterruptor() {
+
+  if (!interruptorActivo) return;
+
+  actualizarEstadoInterruptor(
+    !interruptorActivo.encendido
+  );
+
+}
+
+
+function comprobarToqueInterruptor(event) {
+
+  if (!interruptorActivo || !interruptorActivo.entity) return false;
+
+  if (!event) return false;
+
+  if (event.pointerType === "mouse" && event.button !== 0) return false;
+
+  const scene =
+    document.getElementById("escena-ar");
+
+  if (!scene || !scene.renderer || !scene.camera) return false;
+
+  const canvas = scene.renderer.domElement;
+  const rect = canvas.getBoundingClientRect();
+
+  if (!rect.width || !rect.height) return false;
+
+  punteroAR.x =
+    ((event.clientX - rect.left) / rect.width) * 2 - 1;
+
+  punteroAR.y =
+    -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+  raycasterAR.setFromCamera(
+    punteroAR,
+    scene.camera
+  );
+
+  const intersecciones =
+    raycasterAR.intersectObject(
+      interruptorActivo.entity.object3D,
+      true
+    );
+
+  if (!intersecciones.length) return false;
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  alternarInterruptor();
+
+  return true;
+
+}
+
+
+function configurarInteraccionInterruptor() {
+
+  const scene =
+    document.getElementById("escena-ar");
+
+  if (!scene) return;
+
+  const instalar = () => {
+
+    if (!scene.renderer || !scene.renderer.domElement) {
+      return;
+    }
+
+    const canvas = scene.renderer.domElement;
+
+    if (canvas.dataset.interruptorTouchConfigured === "true") {
+      return;
+    }
+
+    canvas.dataset.interruptorTouchConfigured = "true";
+
+    canvas.addEventListener(
+      "pointerdown",
+      (event) => {
+        comprobarToqueInterruptor(event);
+      },
+      { passive: false }
+    );
+
+  };
+
+  if (scene.hasLoaded) {
+    instalar();
+  }
+  else {
+    scene.addEventListener("loaded", instalar, { once: true });
+  }
+
+}
+
+
+function prepararInterruptor(tipo, targetEntity) {
+
+  const entidad =
+    targetEntity.querySelector(".interruptor-3d");
+
+  if (!entidad) return;
+
+  interruptorActivo = {
+    tipo: tipo,
+    target: targetEntity,
+    entity: entidad,
+    encendido: tipo === "basico"
+      ? interruptorBasicoEncendido
+      : false
+  };
+
+  actualizarVisualInterruptor(
+    interruptorActivo.encendido
+  );
+
+  comprobarEstadoCircuito();
+
+}
+
+
+/* ============================================================
+   ESTADO DEL CIRCUITO
+   ============================================================ */
+
+function comprobarEstadoCircuito() {
+
+  if (!interruptorActivo) return;
+
+  if (interruptorActivo.tipo === "basico") {
+
+    const led =
+      document.querySelector(
+        "#target-basico .led-basico"
+      );
+
+    if (!led) return;
+
+    const bombillas =
+      led.querySelectorAll(
+        ".led-bombilla"
+      );
+
+    bombillas.forEach((bombilla) => {
+
+      bombilla.setAttribute(
+        "material",
+        interruptorActivo.encendido
+          ? "color: #00e676; emissive: #00e676; emissiveIntensity: 1.1; roughness: 0.1; transparent: true; opacity: 0.95"
+          : "color: #455a64; emissive: #000000; emissiveIntensity: 0; roughness: 0.15; transparent: true; opacity: 0.95"
+      );
+
+    });
+
+    interruptorBasicoEncendido =
+      interruptorActivo.encendido;
+
+    const info =
+      document.getElementById("panel-info");
+
+    if (info) {
+      info.innerText =
+        interruptorActivo.encendido
+          ? "✓ Pulsador activado: la lámpara está encendida."
+          : "Pulsador apagado: la lámpara está apagada.";
+    }
+
+    return;
+
+  }
+
+  if (!montajeActivo) return;
+
+  const ocupados = new Set();
+
+  montajeActivo.lamparas.forEach((lampara) => {
+    if (lampara.dataset.slotId) {
+      ocupados.add(lampara.dataset.slotId);
+    }
+  });
+
+  const completo = montajeActivo.slots.every((slot) => {
+    return ocupados.has(slot.id);
+  });
+
+  if (completo && interruptorActivo.encendido) {
+
+    encenderLamparas();
+
+  }
+  else {
+
+    apagarLamparas();
+
+  }
+
+  const info =
+    document.getElementById("panel-info");
+
+  if (!info) return;
+
+  if (!completo) {
+
+    info.innerText =
+      `Colocá las dos lámparas en sus posiciones. ${ocupados.size}/2 conectadas.`;
+
+  }
+  else if (!interruptorActivo.encendido) {
+
+    info.innerText =
+      "✓ Circuito completo. Tocá el pulsador para encender las lámparas.";
+
+  }
+  else {
+
+    info.innerText =
+      montajeActivo.tipo === "paralelo"
+        ? "✓ Circuito paralelo completo: las dos lámparas están conectadas y encendidas."
+        : "✓ Circuito serie completo: las dos lámparas están conectadas y encendidas.";
+
+  }
 
 }
 
@@ -199,6 +531,13 @@ function circuitoBasico() {
       0.08,
       0,
       "#00e676"
+    )}
+
+
+    ${crearInterruptor3D(
+      0.02,
+      -0.24,
+      "basico"
     )}
 
 
@@ -381,6 +720,13 @@ function circuitoSerie() {
     </a-box>
 
 
+    ${crearInterruptor3D(
+      0.02,
+      -0.24,
+      "serie"
+    )}
+
+
     ${crearZocaloLampara(
       -0.06,
       0,
@@ -503,6 +849,13 @@ function circuitoParalelo() {
         color: black;
         roughness: 0.2">
     </a-box>
+
+
+    ${crearInterruptor3D(
+      -0.02,
+      0,
+      "paralelo"
+    )}
 
 
     ${crearZocaloLampara(
@@ -715,7 +1068,11 @@ function iniciarMontaje(
 
     lamparas: new Map(),
 
-    slots: config.slots
+    slots: config.slots,
+
+    activo: true,
+
+    lamparasLayer: contenedor
 
   };
 
@@ -883,12 +1240,14 @@ function iniciarArrastreLampara(
   event
 ) {
 
-  if (!montajeActivo) return;
+  if (!montajeActivo || !montajeActivo.activo) return;
 
   if (arrastreActivo) return;
 
+  if (!event) return;
 
   event.preventDefault();
+  event.stopPropagation();
 
 
   const key =
@@ -908,11 +1267,11 @@ function iniciarArrastreLampara(
         id
       );
 
-
-    montajeActivo.contenedor.appendChild(
+    /* Las lámparas se mantienen dentro de .componentes-target
+       para que se eliminen correctamente al cambiar de marcador. */
+    montajeActivo.lamparasLayer.appendChild(
       lampara
     );
-
 
     montajeActivo.lamparas.set(
       key,
@@ -940,9 +1299,11 @@ function iniciarArrastreLampara(
   };
 
 
+  /* Capturamos el puntero para que el arrastre continúe aunque
+     el dedo salga de la superficie del botón de la bandeja. */
   if (
     event.currentTarget &&
-    event.currentTarget.setPointerCapture
+    typeof event.currentTarget.setPointerCapture === "function"
   ) {
 
     try {
@@ -978,6 +1339,7 @@ function moverLampara(
 ) {
 
   if (!arrastreActivo) return;
+  if (!montajeActivo || !montajeActivo.activo) return;
 
 
   if (
@@ -1219,76 +1581,9 @@ function comprobarMontaje() {
 
   if (!montajeActivo) return;
 
-
-  const ocupados =
-    new Set();
-
-
-  montajeActivo.lamparas.forEach(
-    (lampara) => {
-
-      if (
-        lampara.dataset.slotId
-      ) {
-
-        ocupados.add(
-          lampara.dataset.slotId
-        );
-
-      }
-
-    }
-  );
-
-
-  const completo =
-    montajeActivo.slots.every(
-      (slot) => {
-
-        return ocupados.has(
-          slot.id
-        );
-
-      }
-    );
-
-
-  const info =
-    document.getElementById(
-      "panel-info"
-    );
-
-
-  if (completo) {
-
-    encenderLamparas();
-
-
-    if (info) {
-
-      info.innerText =
-        montajeActivo.tipo === "paralelo"
-
-          ? "✓ Circuito paralelo completo: las dos lámparas están conectadas y encendidas."
-
-          : "✓ Circuito serie completo: las dos lámparas están conectadas y encendidas.";
-
-    }
-
-  }
-
-  else {
-
-    apagarLamparas();
-
-
-    if (info) {
-
-      info.innerText =
-        `Colocá las dos lámparas en sus posiciones. ${ocupados.size}/2 conectadas.`;
-
-    }
-
+  if (interruptorActivo && interruptorActivo.target === montajeActivo.target) {
+    comprobarEstadoCircuito();
+    return;
   }
 
 }
@@ -1300,27 +1595,44 @@ function comprobarMontaje() {
 
 function configurarArrastreComponentes() {
 
-  document
-    .querySelectorAll(
+  const piezas =
+    document.querySelectorAll(
       ".pieza-arrastrable"
-    )
-    .forEach(
-      (pieza) => {
+    );
 
-        pieza.addEventListener(
-          "pointerdown",
-          (event) => {
 
-            iniciarArrastreLampara(
-              pieza.dataset.lampId,
-              event
-            );
+  piezas.forEach((pieza) => {
 
-          }
+    /* Evita que el navegador transforme el toque en scroll,
+       selección de texto o gesto de arrastre nativo. */
+    pieza.style.touchAction = "none";
+    pieza.style.userSelect = "none";
+    pieza.style.webkitUserSelect = "none";
+    pieza.style.webkitTouchCallout = "none";
+    pieza.setAttribute("draggable", "false");
+
+
+    pieza.addEventListener(
+      "pointerdown",
+      (event) => {
+
+        if (event.pointerType === "mouse" && event.button !== 0) {
+          return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        iniciarArrastreLampara(
+          pieza.dataset.lampId,
+          event
         );
 
-      }
+      },
+      { passive: false }
     );
+
+  });
 
 
   window.addEventListener(
@@ -1329,18 +1641,19 @@ function configurarArrastreComponentes() {
 
       if (!arrastreActivo) return;
 
+      if (
+        event.pointerId !==
+        arrastreActivo.pointerId
+      ) {
+        return;
+      }
 
       event.preventDefault();
 
-
-      moverLampara(
-        event
-      );
+      moverLampara(event);
 
     },
-    {
-      passive: false
-    }
+    { passive: false }
   );
 
 
@@ -1348,11 +1661,21 @@ function configurarArrastreComponentes() {
     "pointerup",
     (event) => {
 
-      finalizarArrastreLampara(
-        event
-      );
+      if (!arrastreActivo) return;
 
-    }
+      if (
+        event.pointerId !==
+        arrastreActivo.pointerId
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+
+      finalizarArrastreLampara(event);
+
+    },
+    { passive: false }
   );
 
 
@@ -1360,9 +1683,16 @@ function configurarArrastreComponentes() {
     "pointercancel",
     (event) => {
 
-      finalizarArrastreLampara(
-        event
-      );
+      if (!arrastreActivo) return;
+
+      if (
+        event.pointerId !==
+        arrastreActivo.pointerId
+      ) {
+        return;
+      }
+
+      finalizarArrastreLampara(event);
 
     }
   );
@@ -1482,6 +1812,7 @@ function mostrarCircuitoEnTarget(
     targetEntity
   ) {
 
+    montajeActivo.activo = false;
     montajeActivo =
       null;
 
@@ -1503,6 +1834,10 @@ function mostrarCircuitoEnTarget(
   contenedor.innerHTML =
     circuito.html;
 
+  prepararInterruptor(
+    tipo,
+    targetEntity
+  );
 
   if (
     tipo === "serie" ||
@@ -1548,7 +1883,7 @@ function mostrarCircuitoEnTarget(
         tipo === "paralelo"
       )
 
-        ? "Elegí una lámpara de la bandeja lateral y arrastrala con el dedo hasta su posición."
+        ? "Colocá las dos lámparas en sus posiciones y después tocá el pulsador para encenderlas."
 
         : circuito.descripcion;
 
@@ -1632,7 +1967,12 @@ function configurarTargets() {
 
       if (montajeActivo && montajeActivo.target === target) {
         arrastreActivo = null;
+        montajeActivo.activo = false;
         ocultarBandejaComponentes();
+      }
+
+      if (interruptorActivo && interruptorActivo.target === target) {
+        interruptorActivo = null;
       }
 
       const estado = document.getElementById("estado-ar");
@@ -1818,6 +2158,7 @@ document.addEventListener(
     configurarTargets();
 
     configurarArrastreComponentes();
+    configurarInteraccionInterruptor();
 
     limpiarMesa();
 
